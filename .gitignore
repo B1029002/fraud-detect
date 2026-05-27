@@ -1,0 +1,33 @@
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.egg-info/
+
+# Data and intermediate artifacts (NOT in this repo)
+*.parquet
+*.npy
+*.log
+*.zip
+*.pkl
+
+# Don't commit raw data
+acct_transaction.csv
+acct_alert.csv
+acct_predict.csv
+acct_predict_internal.csv
+features_stage1.parquet
+
+# Per-model probability predictions (regeneratable by running pipelines)
+pred_v*.csv
+result_oof*.csv
+result_scores*.csv
+result_pseudo*.csv
+
+# Keep FINAL submissions only
+!submissions/FINAL_*.csv
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
