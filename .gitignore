@@ -1,33 +1,58 @@
+# ───────────────────────── Python ─────────────────────────
 __pycache__/
 *.pyc
 *.pyo
 *.pyd
 *.egg-info/
+.ipynb_checkpoints/
 
-# Data and intermediate artifacts (NOT in this repo)
+# ─────────────── Data & large/intermediate artifacts ───────────────
+# (regeneratable or too large for git — none of these belong in the repo)
 *.parquet
 *.npy
+*.npz
+*.pkl
 *.log
 *.zip
-*.pkl
 
-# Don't commit raw data
+# Raw competition data (never commit)
 acct_transaction.csv
 acct_alert.csv
 acct_predict.csv
 acct_predict_internal.csv
 features_stage1.parquet
+V3.1/初賽資料/
+附件一_Scoring/acct_predict_internal.csv
 
-# Per-model probability predictions (regeneratable by running pipelines)
+# ─────────── Per-model predictions & GNN outputs (regeneratable) ───────────
+# Tree per-model probabilities
 pred_v*.csv
+# GNN out-of-fold + test scores (FraudGT / big-GAT / pseudo-iterations / ablations / TGN)
+result.csv
 result_oof*.csv
 result_scores*.csv
 result_pseudo*.csv
+result_gat*.csv          # gatbig, gatbig2/3/4, gatbigp2/p3/p4, gatavg
+result_gine*.csv
+result_pna*.csv
+result_pu*.csv
+result_tgn*.csv
+result_s*.csv            # seed variants (s7, s123, s2026)
 
-# Keep FINAL submissions only
+# Intermediate probability sweeps (keep only the FINAL_* topk submissions)
+FINAL_*_prob.csv
+
+# ─────────────────────── Keep these ───────────────────────
+# Final submissions (re-include despite the *.csv ignores above)
+!submissions/
 !submissions/FINAL_*.csv
+!FINAL_v15_topk*.csv
+!FINAL_v18_topk*.csv
+!FINAL_v23_topk*.csv
+!FINAL_v26_topk*.csv
 
-# IDE / OS
+# ─────────────────────── IDE / OS ───────────────────────
 .vscode/
 .idea/
 .DS_Store
+*.swp

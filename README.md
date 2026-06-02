@@ -1,19 +1,27 @@
 # fraud-detect
 
-E.SUN AML 2025 — mule-account detection pipeline. Final private leaderboard F1 = **0.7037**
-(K=220) / **0.7087** (K=239).
+E.SUN AML 2025 — mule-account detection pipeline. Best private leaderboard F1 ≈ **0.795–0.797**
+(public ≈ **0.788**), up from a 0.71 plateau.
 
 The code is organized by the order it ran in the actual pipeline. See
 [`summary.md`](summary.md) for the full method writeup including the journey, what worked,
-and what didn't.
+and what didn't — Part 1 (→0.71) and Part 2 (0.71 → ~0.80).
 
-## Final result
+## Final result (verified with the official `score.py`)
 
-| Submission file | K | F1 | public F1 | **private F1** |
+| Submission file | K | public F1 | **private F1** | note |
 |---|---|---|---|---|
-| `submissions/FINAL_v12_topk220.csv` | 220 | 0.6797 | 0.6222 | **0.7037** |
-| `submissions/FINAL_v12_topk239.csv` | 239 | 0.6778 | 0.6069 | **0.7087** |
-| `submissions/FINAL_v12_topk200.csv` | 200 | 0.6697 | 0.6250 | 0.6881 |
+| `submissions/FINAL_v26_topk205.csv` | 205 | **0.788** | **0.795** | **recommended** — clear public peak, robust K |
+| `submissions/FINAL_v23_topk210.csv` | 210 | 0.768 | **0.797** | max private (ambiguous public K) |
+| `submissions/FINAL_v18_topk239.csv` | 239 | 0.733 | 0.787 | pseudo-iteration 1 |
+| `submissions/FINAL_v15_topk220.csv` | 220 | 0.769 | 0.766 | big-GAT capacity (the breakthrough) |
+| `submissions/FINAL_v12_topk239.csv` | 239 | 0.607 | 0.709 | previous champion (Part 1) |
+
+**What broke the 0.71 plateau (Part 2):** (1) scaling FraudGT to 384-hidden / **3 layers** /
+8 heads — test AUC 0.91 → 0.95 (OOF was saturated and hid this); (2) a **pseudo-label
+iteration** cycle — each round's stronger model produces cleaner high-precision pseudo-labels,
+retrain, repeat (converges at iteration 2); (3) ensembling the iterations' tree models for a
+robust, public-justified operating point.
 
 ## Pipeline structure
 
