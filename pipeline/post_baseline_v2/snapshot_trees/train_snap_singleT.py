@@ -1,0 +1,78 @@
+"""Train snapshot trees at a chosen T_train value, predict T_test=121."""
+import os, sys, time, warnings
+warnings.filterwarnings('ignore')
+import numpy as np, pandas as pd
+import xgboost as xgb
+from catboost import CatBoostClassifier
+from sklearn.model_selection import StratifiedKFold
+from sklearn.metrics import f1_score, average_precision_score
+
+DATA_DIR = os.path.expanduser('~/esun-ai-competition-2025-tutorial/smmdata')
+T_TRAIN=int(sys.argv[1])
+T_TEST=121
+LABEL_WINDOW=30
+N_SPLITS=5
+SEEDS=[42,1337,2024]
+XGB_DEV=os.environ.get('XGB_DEVICE','cuda:0')
+CAT_DEV=os.environ.get('CAT_DEVICE','1')
+OUT_TAG=f'snap_T{T_TRAIN}'
+
+def add_gat(feat,oof,sco,col):
+    o=pd.read_csv(oof).rename(columns={'fraudgt_oof':'score'})
+    t=pd.read_csv(sco)
+    sm=pd.concat([o[['acct','score']],t[['acct','score']]],ignore_index=True).drop_duplicates('acct',keep='first')
+    m=dict(zip(sm['acct'].values,sm['score'].values.astype(np.float32)))
+    feat[col]=feat['acct'].map(m).fillna(0.0).astype(np.float32); return feat
+def add_all_gats(f):
+    for t in ['gatbig','gatbigp2','gatbigp3','gatbigp4']:
+        if os.path.exists(f'result_{t}_oof.csv'): f=add_gat(f,f'result_{t}_oof.csv',f'result_{t}_scores.csv',f'gat_{t}')
+    f['gat_avg']=np.mean([f[f'gat_{t}'].values for t in ['gatbig','gatbigp2','gatbigp3','gatbigp4']],axis=0)
+    return f
+
+df_alert=pd.read_csv(os.path.join(DATA_DIR,'acct_alert.csv'))
+df_test_in=pd.read_csv(os.path.join(DATA_DIR,'acct_predict.csv'))
+test_set=set(df_test_in['acct'])
+
+print(f'T_train={T_TRAIN}, T_test={T_TEST}')
+feat_tr=pd.read_parquet(f'/tmp/features_T{T_TRAIN}.parquet')
+feat_te=pd.read_parquet(f'/tmp/features_T{T_TEST}.parquet')
+feat_tr=add_all_gats(feat_tr); feat_te=add_all_gats(feat_te)
+
+alert_known=set(df_alert[df_alert['event_date']<=T_TRAIN]['acct'])
+pos=set(df_alert[(df_alert['event_date']>T_TRAIN)&(df_alert['event_date']<=T_TRAIN+LABEL_WINDOW)]['acct'])
+is_esun=feat_tr['is_esun'].astype(bool).values
+active=(feat_tr['send_cnt'].values+feat_tr['recv_cnt'].values)>=5
+in_test=feat_tr['acct'].isin(test_set).values
+in_known=feat_tr['acct'].isin(alert_known).values
+keep=is_esun & active & (~in_test) & (~in_known)
+tr=feat_tr[keep].reset_index(drop=True)
+y=tr['acct'].isin(pos).astype(int).values
+print(f'train: {len(tr)} ({y.sum()} positives), alerts_known={len(alert_known)}')
+
+te=df_test_in[['acct']].merge(feat_te,on='acct',how='left').fillna(0).reset_index(drop=True)
+drop=['acct','is_esun','alert_known_at_snapshot','event_date']
+cols=[c for c in tr.columns if c in te.columns and c not in drop]
+X=tr[cols].astype('float32').replace([np.inf,-np.inf],0).fillna(0).values
+Xt=te[cols].astype('float32').replace([np.inf,-np.inf],0).fillna(0).values
+pw=(len(y)-y.sum())/max(y.sum(),1)
+
+train_oof={'x':[],'c':[]}; test_oof={'x':[],'c':[]}
+for sd in SEEDS:
+    print(f'## seed={sd}')
+    skf=StratifiedKFold(N_SPLITS,shuffle=True,random_state=sd)
+    ox=np.zeros(len(X),np.float32); oc=ox.copy(); tx=np.zeros(len(Xt),np.float32); tc=tx.copy()
+    for fold,(tri,va) in enumerate(skf.split(X,y)):
+        ytr=y[tri]; yva=y[va]
+        m=xgb.XGBClassifier(n_estimators=2000,learning_rate=0.03,max_depth=6,subsample=0.8,colsample_bytree=0.8,reg_alpha=0.1,reg_lambda=1.0,scale_pos_weight=pw,eval_metric='aucpr',random_state=sd,early_stopping_rounds=100,tree_method='hist',device=XGB_DEV)
+        m.fit(X[tri],ytr,eval_set=[(X[va],yva)],verbose=False); ox[va]=m.predict_proba(X[va])[:,1]; tx+=m.predict_proba(Xt)[:,1]/N_SPLITS
+        cm=CatBoostClassifier(iterations=2000,learning_rate=0.03,depth=6,l2_leaf_reg=3.0,scale_pos_weight=pw,eval_metric='PRAUC',random_seed=sd+2,early_stopping_rounds=100,verbose=False,task_type='GPU',devices=CAT_DEV,allow_writing_files=False)
+        cm.fit(X[tri],ytr,eval_set=(X[va],yva),use_best_model=True); oc[va]=cm.predict_proba(X[va])[:,1]; tc+=cm.predict_proba(Xt)[:,1]/N_SPLITS
+        print(f'  fold {fold+1}: XGB={average_precision_score(yva,ox[va]):.4f} CAT={average_precision_score(yva,oc[va]):.4f}')
+    train_oof['x'].append(ox); train_oof['c'].append(oc); test_oof['x'].append(tx); test_oof['c'].append(tc)
+
+def rk(a): return pd.Series(a).rank(pct=True).values
+tx_r=np.mean([rk(t) for t in test_oof['x']],axis=0)
+tc_r=np.mean([rk(t) for t in test_oof['c']],axis=0)
+ens=(tx_r+tc_r)/2
+pd.DataFrame({'acct':te['acct'].values,'score':rk(ens)}).to_csv(f'result_{OUT_TAG}_trees_scores.csv',index=False)
+print(f'Saved result_{OUT_TAG}_trees_scores.csv')
